@@ -1247,14 +1247,15 @@ void App::BuildTooltip(const Hit& hit, TipContent& c) {
             c.badgeColor = paused ? t.warn : t.hot;
             c.subtitle = paused ? L"Off the record: nothing is kept" : L"Your microphone and the call's sound";
             c.stats.push_back(StatOf(Fmt(L"%d:%02d", r.elapsed / 60, r.elapsed % 60), L"Length"));
-            c.stats.push_back(StatOf(Fmt(L"%d", r.words), L"Words"));
+            if (!r.later) c.stats.push_back(StatOf(Fmt(L"%d", r.words), L"Words"));
             if (r.marks) c.stats.push_back(StatOf(Fmt(L"%d", r.marks), L"Marked"));
+            if (r.later) c.rows.push_back({ L"Transcript", L"Written when you stop" });
             if (!r.live.empty() && !paused) c.rows.push_back({ L"Now", shorten(r.live, 46) });
             if (!r.problem.empty()) c.rows.push_back({ L"Check", shorten(r.problem, 80) });
             c.hints = { { L"Click", L"Stop and save" }, { L"Middle-click", L"Mark" }, { L"Right-click", L"More" } };
         } else {
             c.accent = t.subtext;
-            c.subtitle = r.state == Recorder::State::Saving ? L"Finishing the transcript"
+            c.subtitle = r.state == Recorder::State::Saving ? (r.progress >= 0 ? Fmt(L"Writing the transcript, %d%%", r.progress) : std::wstring(L"Saving the call"))
                        : r.state == Recorder::State::Saved ? Fmt(L"Transcript saved, %d words", r.words)
                        : SuggestRecording() ? r.callApp + L" is using your microphone" : L"Transcript in English and Hindi";
             if (!r.why.empty() && r.state == Recorder::State::Saved) c.rows.push_back({ L"Stopped", r.why });
@@ -1380,7 +1381,7 @@ void App::MarkMoment() {
 }
 
 void App::RecordMenu(POINT pt) {
-    enum { TOGGLE = 1, PAUSE, MARK, NOTICE, COPY, LAST, CALLS, DICTIONARY, KEY, SETTINGS, SUGGEST, BAR };
+    enum { TOGGLE = 1, PAUSE, MARK, NOTICE, COPY, LAST, CALLS, DICTIONARY, KEY, SETTINGS, SUGGEST, BAR, FREE };
     recorder.Refresh();
     bool on = recorder.Active();
     HMENU m = CreatePopupMenu();
@@ -1400,7 +1401,8 @@ void App::RecordMenu(POINT pt) {
     AppendMenuW(m, MF_STRING, CALLS, L"All calls");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, DICTIONARY, L"Edit dictionary...");
-    AppendMenuW(m, MF_STRING, KEY, L"Set speech key...");
+    AppendMenuW(m, MF_STRING, FREE, L"Set up free transcription...");
+    AppendMenuW(m, MF_STRING, KEY, L"Use a Soniox key instead...");
     AppendMenuW(m, MF_STRING, SETTINGS, L"Recorder settings...");
     AppendMenuW(m, MF_STRING | (cfg.recordSuggest ? MF_CHECKED : 0), SUGGEST, L"Offer to record when a call starts");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -1420,6 +1422,7 @@ void App::RecordMenu(POINT pt) {
     case LAST: recorder.Run(L"open last"); break;
     case CALLS: recorder.Run(L"open calls"); break;
     case DICTIONARY: recorder.Run(L"open dictionary"); break;
+    case FREE: recorder.Run(L"setup --wait", true); break;
     case KEY: recorder.Run(L"key", true); break;
     case SETTINGS: recorder.Run(L"open settings"); break;
     case SUGGEST:

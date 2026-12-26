@@ -54,7 +54,9 @@ in English and Hindi. Click again to stop and save.
 
 - **You can always tell when it's recording:** the pill turns red and shows the time. If the recorder ever stops
   by itself, the pill says *Not recording* instead of pretending.
-- **Hover** to read the words as they come in, and to see problems such as a missing speech key.
+- **Free transcription** runs on your own computer: right-click and pick *Set up free transcription*. After you stop,
+  the pill counts up *Writing 40%* until the transcript is ready, and you can already record the next call.
+- **Hover** to see how it's going, and any problem it ran into.
 - **Ctrl + Alt + M** (or a middle-click) marks the moment, and the pill says *Marked*.
 - **Right-click** to pause, copy the last transcript for an AI, open your calls, or edit the dictionary.
 - When a call app starts using the microphone, the button asks *Record?* (`suggest = 0` turns that off).

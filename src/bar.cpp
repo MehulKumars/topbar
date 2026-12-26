@@ -246,7 +246,7 @@ Spans BuildSpans(App& a, Mod mod) {
             text(rec.JustMarked() ? L"Marked" : time, t.text);
             break;
         case Recorder::State::Paused: icon(glyph::Pause, t.warn); text(time, t.text); break;
-        case Recorder::State::Saving: icon(glyph::Mic, t.accent); text(L"Saving", t.text); break;
+        case Recorder::State::Saving: icon(glyph::Mic, t.accent); text(rec.progress >= 0 ? Fmt(L"Writing %d%%", rec.progress) : std::wstring(L"Saving"), t.text); break;
         case Recorder::State::Saved:
             icon(rec.problem.empty() ? glyph::Check : glyph::Warning, rec.problem.empty() ? t.battery : t.warn);
             text(L"Saved", t.text);

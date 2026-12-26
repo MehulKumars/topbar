@@ -22,7 +22,9 @@ public:
 
     State state = State::Missing;
     int elapsed = 0, words = 0, marks = 0;
+    int progress = -1;              // percent, while the transcript is being written after a call
     bool hasKey = true;
+    bool later = false;             // the transcript is written once the call is over
     std::wstring title, live, problem, why;
     std::wstring callApp;           // "Discord" while Discord uses the microphone
 

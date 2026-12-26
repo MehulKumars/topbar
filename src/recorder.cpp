@@ -76,6 +76,7 @@ void Recorder::Configure(const std::wstring& app) {
 bool Recorder::Refresh() {
     State before = state;
     int beforeElapsed = elapsed, beforeMarks = marks;
+    int beforeProgress = progress;
     std::wstring beforeLive = live, beforeProblem = problem;
 
     if (!IsFile(exe_)) {
@@ -93,7 +94,9 @@ bool Recorder::Refresh() {
         if (text.empty()) return false;  // being replaced right now; the next look gets it
         seen_ = d.ftLastWriteTime;
         elapsed = words = marks = 0;
+        progress = -1;
         hasKey = true;
+        later = false;
         title.clear(); live.clear(); problem.clear(); why.clear();
         for (auto& line : Split(text, L'\n')) {
             size_t eq = line.find(L'=');
@@ -106,6 +109,8 @@ bool Recorder::Refresh() {
             else if (k == L"elapsed") elapsed = _wtoi(v.c_str());
             else if (k == L"words") words = _wtoi(v.c_str());
             else if (k == L"marks") marks = _wtoi(v.c_str());
+            else if (k == L"progress") progress = _wtoi(v.c_str());
+            else if (k == L"later") later = v == L"1";
             else if (k == L"key") hasKey = v != L"0";
             else if (k == L"title") title = v;
             else if (k == L"live") live = v;
@@ -128,7 +133,7 @@ bool Recorder::Refresh() {
         if (NowSeconds() < startingUntil_) state = State::Starting;
         else Fail(L"Earshot didn't start.");
     }
-    return state != before || elapsed != beforeElapsed || live != beforeLive || problem != beforeProblem;
+    return state != before || elapsed != beforeElapsed || live != beforeLive || problem != beforeProblem || progress != beforeProgress;
 }
 
 void Recorder::DetectCall() {
