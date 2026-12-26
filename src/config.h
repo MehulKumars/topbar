@@ -56,6 +56,13 @@ struct Config {
     int petSmooth = -1;                       // scaling: -1 auto, 0 crisp pixels, 1 smooth
     bool petPauseOnBattery = false;
 
+    // [record] the button for Earshot, the call recorder. Hidden when Earshot isn't installed.
+    bool recordShow = true;
+    std::wstring recordApp;                   // full path; empty = %LOCALAPPDATA%\Earshot\earshot.exe
+    std::wstring recordHotkey = L"Ctrl+Alt+R";
+    std::wstring markHotkey = L"Ctrl+Alt+M";
+    bool recordSuggest = true;                // offer to record when a call app uses the microphone
+
     // [colors]
     bool fromWallpaper = false;               // derive the palette from the wallpaper (off by default)
     int wallpaperTint = 60;                   // 0..100: how much colour the background and pills take

@@ -6,8 +6,9 @@
 #include "audio.h"
 #include "winlist.h"
 #include "pet.h"
+#include "recorder.h"
 
-enum class Mod { None, Windows, WindowOverflow, Clock, NetSpeed, Network, Cpu, Gpu, Memory, Disk, Volume, Bluetooth, Battery, Power };
+enum class Mod { None, Windows, WindowOverflow, Clock, NetSpeed, Network, Cpu, Gpu, Memory, Disk, Volume, Bluetooth, Battery, Power, Record };
 
 Mod ModFromName(const std::wstring& name);
 
@@ -16,6 +17,7 @@ namespace glyph {
 constexpr wchar_t Cpu = 0xE950, Gpu = 0xE7F4, Mem = 0xE964, Disk = 0xEDA2, Temp = 0xE9CA;
 constexpr wchar_t Down = 0xE896, Up = 0xE898, Eth = 0xE839, Offline = 0xE871, Bt = 0xE702;
 constexpr wchar_t Mute = 0xE74F, Power = 0xE7E8, Vpn = 0xE705, Calendar = 0xE787, More = 0xE712, Window = 0xE7C4;
+constexpr wchar_t Mic = 0xE720, Record = 0xE7C8, Pause = 0xE769, Check = 0xE73E, Warning = 0xE7BA;
 constexpr wchar_t Wifi[4] = { 0xE872, 0xE873, 0xE874, 0xE701 };
 constexpr wchar_t Vol[4] = { 0xE992, 0xE993, 0xE994, 0xE995 };
 inline wchar_t Battery(int pct, bool charging) {
@@ -222,6 +224,7 @@ public:
     WindowList windows;
     Tooltip tip;
     Pet pet;
+    Recorder recorder;
     std::vector<std::unique_ptr<Bar>> bars;
     HINSTANCE inst = nullptr;
     HWND hwnd = nullptr;          // hidden controller window
@@ -247,6 +250,9 @@ public:
     void OnModuleWheel(const Hit& hit, int delta);
     void ShowContextMenu(POINT pt);
     void PetHop();
+    bool SuggestRecording() const {
+        return cfg.recordSuggest && !recorder.callApp.empty() && recorder.state == Recorder::State::Idle;
+    }
 
 private:
     static LRESULT CALLBACK StaticProc(HWND h, UINT m, WPARAM w, LPARAM l);
@@ -266,6 +272,10 @@ private:
     void ScheduleTick(UINT ms);
     void RegisterHotkey();
     void UpdateMetrics();
+    void ToggleRecording();
+    void MarkMoment();
+    void PeekBriefly();
+    void RecordMenu(POINT pt);
     void PowerMenu(POINT pt);
     void WindowMenu(HWND target, POINT pt);
     void OverflowMenu(Bar& bar, POINT pt);
@@ -302,6 +312,8 @@ private:
 
     UINT msgTaskbarCreated_ = 0;
     UINT msgShellHook_ = 0;
+    UINT msgEarshot_ = 0;
+    bool recordKeyOk_ = false, markKeyOk_ = false;
     std::vector<HWINEVENTHOOK> hooks_;
     HPOWERNOTIFY powerNotify_[3] = {};
     HANDLE netNotify_ = nullptr;

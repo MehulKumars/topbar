@@ -25,6 +25,7 @@ One native exe under 1 MB. No installer, no admin rights, no drivers, no backgro
 | **Bluetooth** | On/off, connected device | Bluetooth settings | Hover for all connected devices |
 | **Battery** | Charge and charging state (laptops only) | Power settings | Hover for time left |
 | **Power** | | Animated power menu | Right-click for a quick list |
+| **Record** | Recording time on a red pill (needs Earshot) | Record a call, or stop and save | Middle-click marks the moment, right-click for more |
 
 Modules that don't apply to your PC (no battery, no Bluetooth, no Wi-Fi) hide themselves.
 
@@ -44,6 +45,23 @@ Each card is tinted with its module's colour, has real rounded corners and a sof
 Turning off *Animation effects* in Windows (or `animations = 0`) makes everything appear instantly.
 
 ![Cards for CPU, clock, GPU, storage, network traffic and memory](docs/tooltips.png)
+
+## Record calls
+
+With [Earshot](https://github.com/MehulKumars/earshot) installed, a microphone appears on the bar. Click it, or press
+**Ctrl + Alt + R** anywhere, to record a Discord, Meet or Zoom call and get a transcript of who said what,
+in English and Hindi. Click again to stop and save.
+
+- **You can always tell when it's recording:** the pill turns red and shows the time. If the recorder ever stops
+  by itself, the pill says *Not recording* instead of pretending.
+- **Hover** to read the words as they come in, and to see problems such as a missing speech key.
+- **Ctrl + Alt + M** (or a middle-click) marks the moment, and the pill says *Marked*.
+- **Right-click** to pause, copy the last transcript for an AI, open your calls, or edit the dictionary.
+- When a call app starts using the microphone, the button asks *Record?* (`suggest = 0` turns that off).
+- In a fullscreen game the bar peeks out for 3 seconds to confirm what the key did.
+
+TopBar itself never records or goes online. It starts Earshot, which runs only during a recording, and reads the
+small status file it writes. Without Earshot the button and its shortcuts don't exist.
 
 ## Power menu
 
@@ -180,7 +198,7 @@ monitors = all                 ; or: primary
 height = 30
 modules_left = windows
 modules_center = clock
-modules_right = netspeed, network, cpu, gpu, memory, disk, volume, bluetooth, battery, power
+modules_right = record, netspeed, network, cpu, gpu, memory, disk, volume, bluetooth, battery, power
 gpu = auto                     ; auto (the dedicated GPU), all, or an index
 cpu_usage = time               ; or: taskmanager
 interval_ms = 1000
@@ -192,6 +210,12 @@ peek_hotkey = Ctrl+Alt+B
 game_apps =                    ; exe names that should always hide the bar, e.g. game.exe
 start_with_windows = 1         ; on by default
 animations = 1                 ; hover fades and card motion
+
+[record]
+show = 1
+hotkey = Ctrl+Alt+R
+mark_hotkey = Ctrl+Alt+M
+suggest = 1                    ; offer to record when a call starts
 
 [pet]
 enabled = 0                    ; off by default
@@ -263,6 +287,7 @@ Source layout:
 | `src/pet.cpp` | Bar pet: safe GIF decoding (with frame disposal), the built-in blob, walking |
 | `src/wallpaper.cpp` | Colours from the wallpaper: finding the picture, OKLab palette, smooth theme fades |
 | `src/stats.cpp` | CPU (busy time, per-core, clock speed), memory, network, GPU (D3DKMT), temperature, disks, battery, Wi-Fi, Bluetooth |
+| `src/recorder.cpp` | Record button: starting Earshot, reading its status, noticing calls |
 | `src/power.cpp` | Power menu (wlogout layout, CSS-curve hover animations, Hyprland-style fade) |
 | `src/audio.cpp` | Default output volume (event driven) |
 | `src/winlist.cpp` | Open windows and their icons (including Store apps) |

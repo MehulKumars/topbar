@@ -18,10 +18,10 @@ font_size = 13
 ; Leave empty for the built-in Windows icon font
 icon_font =
 ; Available modules: windows, clock, netspeed, network, cpu, gpu, memory, disk,
-;                    volume, bluetooth, battery, power
+;                    volume, bluetooth, battery, power, record
 modules_left = windows
 modules_center = clock
-modules_right = netspeed, network, cpu, gpu, memory, disk, volume, bluetooth, battery, power
+modules_right = record, netspeed, network, cpu, gpu, memory, disk, volume, bluetooth, battery, power
 ; 1 = each monitor's bar lists only the windows on that monitor
 windows_per_monitor = 1
 show_active_title = 1
@@ -87,6 +87,19 @@ area = auto
 ; auto = crisp pixels when enlarging (pixel art), smooth when shrinking. 1 = always smooth, 0 = always crisp.
 smooth = auto
 pause_on_battery = 0
+
+[record]
+; The record button for calls. It needs Earshot (github.com/MehulKumars/earshot) and stays hidden
+; until Earshot is installed. Click it to record, click again to stop and save the transcript.
+show = 1
+; Full path to earshot.exe. Empty = %LOCALAPPDATA%\Earshot\earshot.exe
+app =
+; Start or stop recording from anywhere, games included
+hotkey = Ctrl+Alt+R
+; Flag the current moment in the transcript
+mark_hotkey = Ctrl+Alt+M
+; Show "Record?" when Discord, Zoom, Teams or a browser starts using the microphone
+suggest = 1
 
 [colors]
 ; 1 = take the colours below from the wallpaper (like pywal / wallust) and follow it when it changes:
@@ -339,6 +352,21 @@ bool Config::Load() {
     str(L"pet.area", petArea);
     petArea = ToLower(petArea);
     boolean(L"pet.pause_on_battery", petPauseOnBattery);
+
+    boolean(L"record.show", recordShow);
+    str(L"record.app", recordApp);
+    if (!recordApp.empty()) recordApp = ResolveUserPath(recordApp);
+    str(L"record.hotkey", recordHotkey);
+    str(L"record.mark_hotkey", markHotkey);
+    boolean(L"record.suggest", recordSuggest);
+    {
+        // Settings files from before the record button don't list it: put it first on the right,
+        // where a changing width moves nothing else.
+        auto drop = [](std::vector<std::wstring>& v) { return std::erase(v, L"record") > 0; };
+        auto has = [](const std::vector<std::wstring>& v) { return std::find(v.begin(), v.end(), L"record") != v.end(); };
+        if (!recordShow) { drop(modulesLeft); drop(modulesCenter); drop(modulesRight); }
+        else if (!has(modulesLeft) && !has(modulesCenter) && !has(modulesRight)) modulesRight.insert(modulesRight.begin(), L"record");
+    }
 
     boolean(L"colors.from_wallpaper", fromWallpaper);
     num(L"colors.wallpaper_tint", wallpaperTint, 0, 100);
