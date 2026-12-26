@@ -146,6 +146,7 @@ Mod ModFromName(const std::wstring& n) {
     if (n == L"bluetooth") return Mod::Bluetooth;
     if (n == L"battery") return Mod::Battery;
     if (n == L"power") return Mod::Power;
+    if (n == L"record") return Mod::Record;
     return Mod::None;
 }
 
@@ -161,6 +162,7 @@ Color ModAccent(const Theme& t, Mod m) {
     case Mod::Bluetooth: return t.bluetooth;
     case Mod::Battery: return t.battery;
     case Mod::Power: return t.power;
+    case Mod::Record: return t.hot;
     default: return t.accent;
     }
 }
@@ -210,6 +212,7 @@ int App::Run(HINSTANCE instance, int command) {
 
     msgTaskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
     msgShellHook_ = RegisterWindowMessageW(L"SHELLHOOK");
+    msgEarshot_ = RegisterWindowMessageW(L"EarshotStatus");  // Earshot says its status file changed
     ChangeWindowMessageFilterEx(hwnd, msgTaskbarCreated_, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, WM_APP_COMMAND, MSGFLT_ALLOW, nullptr);
 
@@ -230,6 +233,8 @@ int App::Run(HINSTANCE instance, int command) {
     powerNotify_[2] = RegisterPowerSettingNotification(hwnd, &GUID_BATTERY_PERCENTAGE_REMAINING, DEVICE_NOTIFY_WINDOW_HANDLE);
     NotifyIpInterfaceChange(AF_UNSPEC, NetChangeCallback, hwnd, FALSE, &netNotify_);
 
+    recorder.Configure(cfg.recordApp);
+    recorder.DetectCall();
     RegisterHotkey();
     SyncAutostart();
     if (command == (int)RemoteCommand::Toggle) userHidden_ = true;
@@ -291,6 +296,16 @@ void App::RegisterHotkey() {
     UINT mods = 0, vk = 0;
     if (!cfg.peekHotkey.empty() && ParseHotkey(cfg.peekHotkey, mods, vk))
         hotkeyOk_ = RegisterHotKey(hwnd, 1, mods | MOD_NOREPEAT, vk) != FALSE;
+
+    // The recorder's keys are only taken while there is a recorder to use them.
+    if (recordKeyOk_) UnregisterHotKey(hwnd, 2);
+    if (markKeyOk_) UnregisterHotKey(hwnd, 3);
+    recordKeyOk_ = markKeyOk_ = false;
+    if (!cfg.recordShow || !recorder.Present()) return;
+    if (!cfg.recordHotkey.empty() && ParseHotkey(cfg.recordHotkey, mods, vk))
+        recordKeyOk_ = RegisterHotKey(hwnd, 2, mods | MOD_NOREPEAT, vk) != FALSE;
+    if (!cfg.markHotkey.empty() && ParseHotkey(cfg.markHotkey, mods, vk))
+        markKeyOk_ = RegisterHotKey(hwnd, 3, mods | MOD_NOREPEAT, vk) != FALSE;
 }
 
 void App::ReloadConfig() {
@@ -309,6 +324,7 @@ void App::ApplyConfig() {
     stats.useUtility = cfg.cpuTaskManager;
     renderer.SetFonts(cfg);
     UpdateMetrics();
+    recorder.Configure(cfg.recordApp);
     RegisterHotkey();
     RebuildBars();
     for (auto& b : bars) b->Reposition();
@@ -438,6 +454,7 @@ void App::Tick() {
     stats.sampleAllGpus = cfg.gpuSelect != L"auto" || tip.HitMod() == Mod::Gpu;
     UpdateCpuCounterDemand();
     stats.SampleFast();
+    if (cfg.recordShow) recorder.Refresh();
     double t1 = NowSeconds();
     RenderAll();
     double t2 = NowSeconds();
@@ -458,6 +475,10 @@ void App::SlowTick() {
     if (slowCount_ % 3 == 0) {
         stats.SampleNetInfo();
         stats.SampleBluetooth();
+    }
+    if (cfg.recordShow && slowCount_ % 2 == 0) {
+        if (recorder.Present() != (recordKeyOk_ || markKeyOk_)) RegisterHotkey();  // just installed or removed
+        if (cfg.recordSuggest) recorder.DetectCall();
     }
     if (slowCount_ % 15 == 1) stats.SampleDisks();
     if (slowCount_ % 15 == 0) stats.SampleBattery();
@@ -658,6 +679,13 @@ LRESULT App::Proc(UINT m, WPARAM w, LPARAM l) {
         if ((w & 0x7FFF) == HSHELL_WINDOWACTIVATED) RequestWatch();
         return 0;
     }
+    if (m == msgEarshot_ && msgEarshot_) {
+        if (cfg.recordShow && recorder.Refresh() && sampling_) {
+            RenderAll();
+            tip.Refresh();
+        }
+        return 0;
+    }
     if (m == msgTaskbarCreated_ && msgTaskbarCreated_) {
         // Explorer restarted (e.g. after an update): register our screen space again.
         if (!started_) { Start(); return 0; }
@@ -754,6 +782,8 @@ LRESULT App::Proc(UINT m, WPARAM w, LPARAM l) {
         return 0;
 
     case WM_HOTKEY: {
+        if (w == 2) { ToggleRecording(); return 0; }
+        if (w == 3) { MarkMoment(); return 0; }
         bool anyFsHidden = false;
         for (auto& b : bars) if (b->fullscreen && cfg.hideInFullscreen) anyFsHidden = true;
         if (anyFsHidden && !userHidden_) {
@@ -1206,6 +1236,34 @@ void App::BuildTooltip(const Hit& hit, TipContent& c) {
         c.subtitle = L"Lock, restart, shut down and more";
         c.hints = { { L"Click", L"Power menu" }, { L"Right-click", L"Quick list" } };
         break;
+    case Mod::Record: {
+        const Recorder& r = recorder;
+        auto shorten = [](const std::wstring& v, size_t n) { return v.size() > n ? L"\u2026" + v.substr(v.size() - n) : v; };
+        c.glyph = r.state == Recorder::State::Paused ? glyph::Pause : r.Active() ? glyph::Record : glyph::Mic;
+        c.title = r.Active() || r.state == Recorder::State::Saving || r.state == Recorder::State::Saved ? (r.title.empty() ? L"Call" : r.title) : L"Record a call";
+        if (r.Active()) {
+            bool paused = r.state == Recorder::State::Paused;
+            c.badge = paused ? L"Paused" : r.state == Recorder::State::Starting ? L"Starting" : L"Recording";
+            c.badgeColor = paused ? t.warn : t.hot;
+            c.subtitle = paused ? L"Off the record: nothing is kept" : L"Your microphone and the call's sound";
+            c.stats.push_back(StatOf(Fmt(L"%d:%02d", r.elapsed / 60, r.elapsed % 60), L"Length"));
+            c.stats.push_back(StatOf(Fmt(L"%d", r.words), L"Words"));
+            if (r.marks) c.stats.push_back(StatOf(Fmt(L"%d", r.marks), L"Marked"));
+            if (!r.live.empty() && !paused) c.rows.push_back({ L"Now", shorten(r.live, 46) });
+            if (!r.problem.empty()) c.rows.push_back({ L"Check", shorten(r.problem, 80) });
+            c.hints = { { L"Click", L"Stop and save" }, { L"Middle-click", L"Mark" }, { L"Right-click", L"More" } };
+        } else {
+            c.accent = t.subtext;
+            c.subtitle = r.state == Recorder::State::Saving ? L"Finishing the transcript"
+                       : r.state == Recorder::State::Saved ? Fmt(L"Transcript saved, %d words", r.words)
+                       : SuggestRecording() ? r.callApp + L" is using your microphone" : L"Transcript in English and Hindi";
+            if (!r.why.empty() && r.state == Recorder::State::Saved) c.rows.push_back({ L"Stopped", r.why });
+            if (!r.problem.empty() && r.state != Recorder::State::Idle) c.rows.push_back({ L"Check", shorten(r.problem, 80) });
+            if (recordKeyOk_) c.rows.push_back({ L"Shortcut", cfg.recordHotkey });
+            c.hints = { { L"Click", L"Record" }, { L"Right-click", L"Last call and settings" } };
+        }
+        break;
+    }
     default:
         break;
     }
@@ -1276,6 +1334,11 @@ void App::OnModuleClick(Bar& bar, const Hit& hit, int button, POINT pt) {
         }
         if (button == 1) { PowerMenu(pt); return; }
         break;
+    case Mod::Record:
+        if (button == 0) { ToggleRecording(); return; }
+        if (button == 2) { MarkMoment(); return; }
+        if (button == 1) { RecordMenu(pt); return; }
+        break;
     default:
         break;
     }
@@ -1288,6 +1351,82 @@ void App::OnModuleWheel(const Hit& hit, int delta) {
         audio.SetLevel(std::round((audio.level + step) * 50.f) / 50.f);
         RenderAll();
         tip.Refresh();
+    }
+}
+
+// In a fullscreen game the bar is hidden, so show it for a moment to confirm what the key did.
+void App::PeekBriefly() {
+    bool hidden = false;
+    for (auto& b : bars) if (b->fullscreen && cfg.hideInFullscreen) hidden = true;
+    if (!hidden || userHidden_) return;
+    peekUntil_ = NowSeconds() + 3;
+    SetTimer(hwnd, T_PEEKEND, 3000, nullptr);
+    ApplyVisibility();
+}
+
+void App::ToggleRecording() {
+    recorder.Refresh();
+    recorder.Toggle();
+    PeekBriefly();
+    RenderAll();
+    tip.Refresh();
+}
+
+void App::MarkMoment() {
+    recorder.Refresh();
+    if (recorder.state != Recorder::State::Recording) return;
+    recorder.Run(L"mark");
+    PeekBriefly();
+}
+
+void App::RecordMenu(POINT pt) {
+    enum { TOGGLE = 1, PAUSE, MARK, NOTICE, COPY, LAST, CALLS, DICTIONARY, KEY, SETTINGS, SUGGEST, BAR };
+    recorder.Refresh();
+    bool on = recorder.Active();
+    HMENU m = CreatePopupMenu();
+    std::wstring toggle = on ? L"Stop and save" : L"Record";
+    if (recordKeyOk_) toggle += L"\t" + cfg.recordHotkey;
+    AppendMenuW(m, MF_STRING, TOGGLE, toggle.c_str());
+    if (on) {
+        AppendMenuW(m, MF_STRING, PAUSE, recorder.state == Recorder::State::Paused ? L"Resume" : L"Pause (off the record)");
+        std::wstring mark = L"Mark this moment";
+        if (markKeyOk_) mark += L"\t" + cfg.markHotkey;
+        AppendMenuW(m, MF_STRING, MARK, mark.c_str());
+    }
+    AppendMenuW(m, MF_STRING, NOTICE, L"Copy a \"we're recording\" message");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, COPY, L"Copy last transcript for AI");
+    AppendMenuW(m, MF_STRING, LAST, L"Open last call");
+    AppendMenuW(m, MF_STRING, CALLS, L"All calls");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, DICTIONARY, L"Edit dictionary...");
+    AppendMenuW(m, MF_STRING, KEY, L"Set speech key...");
+    AppendMenuW(m, MF_STRING, SETTINGS, L"Recorder settings...");
+    AppendMenuW(m, MF_STRING | (cfg.recordSuggest ? MF_CHECKED : 0), SUGGEST, L"Offer to record when a call starts");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, BAR, L"TopBar menu...");
+    UINT cmd = TrackMenu(m, pt);
+    DestroyMenu(m);
+    switch (cmd) {
+    case TOGGLE:
+        // The state may have changed while the menu was open: only do what the item said.
+        recorder.Refresh();
+        if (recorder.Active() == on) ToggleRecording();
+        break;
+    case PAUSE: recorder.Run(L"pause"); break;
+    case MARK: MarkMoment(); break;
+    case NOTICE: recorder.Run(L"notice"); break;
+    case COPY: recorder.Run(L"copy"); break;
+    case LAST: recorder.Run(L"open last"); break;
+    case CALLS: recorder.Run(L"open calls"); break;
+    case DICTIONARY: recorder.Run(L"open dictionary"); break;
+    case KEY: recorder.Run(L"key", true); break;
+    case SETTINGS: recorder.Run(L"open settings"); break;
+    case SUGGEST:
+        cfg.SetValue(L"record", L"suggest", cfg.recordSuggest ? L"0" : L"1");
+        ReloadConfig();
+        break;
+    case BAR: ShowContextMenu(pt); break;
     }
 }
 

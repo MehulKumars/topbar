@@ -230,6 +230,31 @@ Spans BuildSpans(App& a, Mod mod) {
     case Mod::Power:
         icon(G_POWER, t.power);
         break;
+    case Mod::Record: {
+        const Recorder& rec = a.recorder;
+        std::wstring time = rec.elapsed >= 3600 ? Fmt(L"%d:%02d:%02d", rec.elapsed / 3600, rec.elapsed / 60 % 60, rec.elapsed % 60)
+                                                : Fmt(L"%d:%02d", rec.elapsed / 60, rec.elapsed % 60);
+        switch (rec.state) {
+        case Recorder::State::Missing: break;
+        case Recorder::State::Idle:
+            icon(glyph::Mic, a.SuggestRecording() ? t.hot : t.subtext);
+            if (a.SuggestRecording()) text(L"Record?", t.text);
+            break;
+        case Recorder::State::Starting: icon(glyph::Mic, t.hot); text(L"Starting", t.text); break;
+        case Recorder::State::Recording:
+            icon(rec.problem.empty() ? glyph::Record : glyph::Warning, rec.problem.empty() ? t.hot : t.warn);
+            text(rec.JustMarked() ? L"Marked" : time, t.text);
+            break;
+        case Recorder::State::Paused: icon(glyph::Pause, t.warn); text(time, t.text); break;
+        case Recorder::State::Saving: icon(glyph::Mic, t.accent); text(L"Saving", t.text); break;
+        case Recorder::State::Saved:
+            icon(rec.problem.empty() ? glyph::Check : glyph::Warning, rec.problem.empty() ? t.battery : t.warn);
+            text(L"Saved", t.text);
+            break;
+        case Recorder::State::Error: icon(glyph::Warning, t.warn); text(L"Not recording", t.text); break;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -536,7 +561,11 @@ void Bar::Render() {
     };
     auto drawModule = [&](const Item& it, float x) {
         D2D1_RECT_F rc{ x, top, x + it.w, bottom };
-        r.FillRound(rc, radius, pillColor(it.mod, nullptr, t.pill, hoverTint(it.mod)));
+        // The whole pill turns red while a call is being recorded, so it can't be missed.
+        bool live = it.mod == Mod::Record && app_.recorder.Active();
+        const Color& mark = app_.recorder.state == Recorder::State::Paused ? t.warn : t.hot;
+        Color base = live ? Color::Lerp(t.pill, mark, 0.28f) : t.pill;
+        r.FillRound(rc, radius, pillColor(it.mod, nullptr, base, live ? Color::Lerp(t.pill, mark, 0.42f) : hoverTint(it.mod)));
         DrawSpans(r, t, it.spans, x + kPad, top, bottom);
         newHits.push_back({ rc, it.mod, nullptr });
     };
