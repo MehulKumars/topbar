@@ -8,7 +8,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+# A newer push to a pull request stops the older run. Other runs, main among them, are never cancelled.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # main is locked until a job with this name passes, so do not rename it.
@@ -16,7 +21,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Build
         shell: bash
@@ -29,16 +36,27 @@ jobs:
           Copy-Item build\TopBar.exe dist\
           Compress-Archive -Path dist\* -DestinationPath TopBar-win-x64.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: TopBar-win-x64
           path: |
             build/TopBar.exe
             TopBar-win-x64.zip
 
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+  # Apart from the build, so that only a tag gets the right to write.
+  release:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: TopBar-win-x64
+
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME build\TopBar.exe TopBar-win-x64.zip --title "TopBar $env:GITHUB_REF_NAME" --generate-notes --prerelease
+        run: gh release create "$GITHUB_REF_NAME" build/TopBar.exe TopBar-win-x64.zip --repo "$GITHUB_REPOSITORY" --title "TopBar $GITHUB_REF_NAME" --generate-notes --prerelease
