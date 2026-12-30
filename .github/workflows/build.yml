@@ -11,14 +11,16 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  # main is locked until a job with this name passes, so do not rename it.
+  check:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
       - name: Build
-        shell: cmd
-        run: build.cmd
+        shell: bash
+        run: bash scripts/check.sh
 
       - name: Package
         shell: pwsh
