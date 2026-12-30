@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Runs before every push. It stops a push to main, and any push whose check fails.
+# Switch it on once per copy of the project: git config core.hooksPath .githooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+pushing=false
+while read -r _ sha ref _; do
+  [[ "$sha" =~ ^0+$ ]] && continue # a branch being deleted
+  if [[ "$ref" == refs/heads/main ]]; then
+    echo "Push stopped: main only changes through a pull request. Push a branch and open one." >&2
+    exit 1
+  fi
+  [[ "$ref" == refs/heads/* ]] && pushing=true
+done
+$pushing || exit 0
+
+# The same files are not checked twice.
+passed="$(git rev-parse --absolute-git-dir)/check-passed"
+tree="$(git rev-parse 'HEAD^{tree}')"
+grep -qx "$tree" "$passed" 2>/dev/null && exit 0
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "Push stopped: some changes are not committed, so the check would test something else than you push." >&2
+  echo "Commit or stash them, then push again." >&2
+  exit 1
+fi
+if ! bash scripts/check.sh </dev/null >&2; then
+  echo "Push stopped: scripts/check.sh failed. GitHub runs the same command, so it would fail there too." >&2
+  echo "Fix what it printed above, commit, then push again." >&2
+  exit 1
+fi
+echo "$tree" >>"$passed"
